@@ -1,0 +1,36 @@
+services:
+  app:
+    build: .
+    platform: linux/amd64
+    working_dir: /app
+    volumes:
+      - ./data:/model/test:ro
+      - ./output:/result
+      - ./scripts/mock_benchmark_lib:/benchmark_lib:ro
+      - ./models:/app/models
+      - ./logs:/app/logs
+    environment:
+      PYTHONPATH: /app
+      HF_HOME: /app/models/.hf_cache
+      TRANSFORMERS_CACHE: /app/models/.hf_cache
+      HF_DATASETS_CACHE: /app/models/.hf_cache/datasets
+      TRANSFORMERS_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+      HF_HUB_OFFLINE: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      VLLM_WORKER_MULTIPROC_METHOD: spawn
+      BENCHMARK_INPUT_ROOT: /model/test
+      BENCHMARK_OUTPUT_ROOT: /result
+      BENCHMARK_PROGRESS_BIN: /benchmark_lib/progress
+      BENCHMARK_INDEX_DIR: /tmp/parliament_index
+      PARLIAMENT_32B_MODEL: /app/models/qwen32b_awq
+      PARLIAMENT_CLASSIFIER_MODEL: /app/models/qwen7b-parliament-merged
+      PARLIAMENT_EMBEDDING_MODEL: /app/models/bge-m3
+      PARLIAMENT_RETRIEVAL_CONFIG: /app/retrieval_config.json
+      PARLIAMENT_GPU_MEM: "0.80"
+      PARLIAMENT_MAX_MODEL_LEN: "8192"
+      PARLIAMENT_TEMPERATURE: "0.2"
+      PARLIAMENT_TOP_P: "0.95"
+      PARLIAMENT_REP_PENALTY: "1.05"
+      PARLIAMENT_CONTEXT_WINDOW: "1"
+    command: ["python", "-m", "src.benchmark_entrypoint"]

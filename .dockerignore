@@ -1,0 +1,57 @@
+# --- .dockerignore — keep build context to runtime essentials only:
+#     Dockerfile, requirements-docker.txt, src/, selected runtime models,
+#     scripts/mock_benchmark_lib/progress
+
+# OS / editor cruft
+.DS_Store
+
+# Version control (huge; never needed in the image)
+.git/
+.gitignore
+
+# Python bytecode caches (regenerated inside the image)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime/input/output volumes — provided by benchmark or docker-compose.
+logs/
+data/
+output/
+
+# Model pruning: include ONLY runtime model dirs required for local mounts and
+# Dockerfile.submit. The regular Dockerfile does not bake these models.
+models/*
+!models/qwen32b_awq/
+!models/qwen32b_awq/**
+!models/qwen7b-parliament-merged/
+!models/qwen7b-parliament-merged/**
+!models/bge-m3/
+!models/bge-m3/**
+models/**/.cache/
+models/**/.hf_cache/
+
+# Local run artifacts produced outside the build
+submission.json
+submission.csv
+*.jsonl
+
+# Stray model/checkpoint blobs if any ever sit outside models/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+
+# Host-only docs/orchestration — not COPYed into the image
+ARCHITECTURE.md
+*.sh
+docker-compose.yml
+
+# Keep only benchmark progress helper under scripts/.
+scripts/*
+!scripts/mock_benchmark_lib/
+!scripts/mock_benchmark_lib/progress

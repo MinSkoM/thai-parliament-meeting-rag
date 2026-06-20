@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+set -eu
+value="${1:-0}"
+log_file="${BENCHMARK_PROGRESS_LOG:-/tmp/benchmark_progress.log}"
+printf '%s\n' "$value" >> "$log_file"
+printf '[mock progress] %s\n' "$value"

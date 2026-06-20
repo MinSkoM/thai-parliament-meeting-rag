@@ -1,0 +1,46 @@
+FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app \
+    HF_HOME=/app/models/.hf_cache \
+    TRANSFORMERS_CACHE=/app/models/.hf_cache \
+    HF_DATASETS_CACHE=/app/models/.hf_cache/datasets \
+    TOKENIZERS_PARALLELISM=false \
+    VLLM_WORKER_MULTIPROC_METHOD=spawn \
+    BENCHMARK_INPUT_ROOT=/model/test \
+    BENCHMARK_OUTPUT_ROOT=/result \
+    BENCHMARK_PROGRESS_BIN=/benchmark_lib/progress \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_DATASETS_OFFLINE=1 \
+    HF_HUB_OFFLINE=1 \
+    PARLIAMENT_32B_MODEL=/app/models/qwen32b_awq \
+    PARLIAMENT_CLASSIFIER_MODEL=/app/models/qwen7b-parliament-merged \
+    PARLIAMENT_EMBEDDING_MODEL=/app/models/bge-m3
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-docker.txt ./
+RUN pip install --upgrade pip \
+    && pip install --no-cache-dir -r requirements-docker.txt \
+    && pip uninstall -y torchvision torchaudio || true
+
+# Self-contained leaderboard image. Build this only on a machine/Docker disk
+# with enough free space for ~43GB of model weights plus layer overhead.
+COPY models/qwen32b_awq ./models/qwen32b_awq
+COPY models/qwen7b-parliament-merged ./models/qwen7b-parliament-merged
+COPY models/bge-m3 ./models/bge-m3
+
+COPY src ./src
+COPY scripts/mock_benchmark_lib/progress /benchmark_lib/progress
+
+RUN chmod +x /benchmark_lib/progress \
+    && mkdir -p /app/logs /model/test /result /tmp/parliament_index
+
+CMD ["python", "-m", "src.benchmark_entrypoint"]

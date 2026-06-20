@@ -1,0 +1,15 @@
+vllm==0.7.3
+transformers>=4.49,<5
+compressed-tensors==0.9.1
+numpy==1.26.4
+
+# Retrieval / preprocessing
+tqdm>=4.66.4
+rank-bm25>=0.2.2
+pythainlp>=5.0.4
+sentence-transformers>=3.0.1
+FlagEmbedding>=1.2.10
+scikit-learn==1.6.1
+
+# Runtime model loading helpers
+accelerate>=0.34.2
