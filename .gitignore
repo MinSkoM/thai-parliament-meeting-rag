@@ -32,6 +32,7 @@ venv/
 
 # macOS
 .DS_Store
+**/.DS_Store
 
 # Docker volumes / output
 output/

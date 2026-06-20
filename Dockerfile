@@ -23,9 +23,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements-docker.txt ./
+COPY requirements.txt ./
 RUN pip install --upgrade pip \
-    && pip install --no-cache-dir -r requirements-docker.txt \
+    && pip install --no-cache-dir -r requirements.txt \
     && pip uninstall -y torchvision torchaudio || true
 
 COPY src ./src

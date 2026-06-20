@@ -87,8 +87,8 @@ echo "[inference] Starting RAG + vLLM generation …"
 
 $PYTHON -m src.inference \
     --data          data/train_set.json \
-    --model         ./models/qwen32b_gptq \
-    --quantization  gptq \
+    --model         ./models/qwen32b_awq \
+    --quantization  awq \
     --classifier    ./models/qwen7b-parliament-merged \
     --index         data/index \
     --config        retrieval_config.json \

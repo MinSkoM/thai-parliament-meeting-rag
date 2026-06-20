@@ -4,11 +4,11 @@
 # (Tier-2 cross-encoder reranker; ~2.3 GB. Multilingual incl. Thai.)
 #
 # !! RUN ON THE LOGIN NODE — NOT via sbatch (compute nodes have no internet) !!
-#   bash download_reranker.sh
+#   bash scripts/download/download_reranker.sh
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
-PROJECT_DIR="/project/zz991000-zdeva/zz991017/parliament_rag_project"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEST_DIR="${PROJECT_DIR}/models/bge-reranker-v2-m3"
 
 cd "${PROJECT_DIR}"

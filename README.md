@@ -1,124 +1,151 @@
-# Thai Parliament RAG Pipeline
+# Thai Parliament Meeting RAG
 
-An end-to-end Retrieval-Augmented Generation (RAG) system for **Thai parliamentary meeting abstractive summarization**. Given a natural-language query and a meeting document, the pipeline retrieves the most relevant paragraphs and generates a concise Thai-language answer.
+A Retrieval-Augmented Generation pipeline for **abstractive question answering over Thai parliamentary meeting transcripts**.
 
-**Competition metric**: `Score = 0.45·SS + 0.35·ROUGE-L + 0.20·IoU`  
-**Best validation score**: **0.632691** (v15, 120-query local split)
+Given a natural-language query and a meeting document, the system retrieves the most relevant paragraphs and generates a concise formal Thai answer using a 32B LLM.
+
+**Competition metric** — `Score = 0.45·SS + 0.35·ROUGE-L + 0.20·IoU`  
+**Best score** — `0.6327` (v15, 120-query validation split)
 
 ---
 
-## Pipeline overview
+## How it works
 
 ```
-Query + Document
+Query + Document ID
         │
         ▼
-┌───────────────────────────────────────┐
-│ Tier 1 — Query Classification         │
-│ Fine-tuned Qwen2.5-7B (transformers)  │
-│ Fallback: keyword router              │
-└──────────────────┬────────────────────┘
-                   │ category: factual / analytical / list / overview
-                   ▼
-┌───────────────────────────────────────┐
-│ Tier 2 — Hybrid Retrieval             │
-│ BM25 (PyThaiNLP) + BGE-M3 dense       │
-│ Reciprocal Rank Fusion                │
-│ Optional cross-encoder reranker       │
-│ Discourse-aware ref refinement        │
-└──────────────────┬────────────────────┘
-                   │ paragraph refs + generation context
-                   ▼
-┌───────────────────────────────────────┐
-│ Tier 3 — 32B AWQ Generation           │
-│ Qwen2.5-32B-Instruct-AWQ via vLLM    │
-│ Category-tuned prompts + sanitizer    │
-└──────────────────┬────────────────────┘
-                   ▼
-         submission / validation JSON
+┌─────────────────────────────────────────┐
+│  Tier 1 · Query Classification          │
+│  Qwen2.5-7B fine-tuned on parliament    │
+│  Fallback: keyword router               │
+│  → factual / analytical / list /        │
+│    overview                             │
+└────────────────────┬────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────┐
+│  Tier 2 · Hybrid Retrieval              │
+│  BM25 (PyThaiNLP) + BGE-M3 dense        │
+│  Reciprocal Rank Fusion (k=60)          │
+│  Optional BGE cross-encoder reranker    │
+│  Discourse-aware ref refinement         │
+│  → paragraph refs + generation context  │
+└────────────────────┬────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────┐
+│  Tier 3 · Generation                    │
+│  Qwen2.5-32B-Instruct-AWQ via vLLM      │
+│  Category-specific prompts + sanitizer  │
+│  → final answer                         │
+└─────────────────────────────────────────┘
 ```
 
 ---
 
-## Retrieval (Tier 2) details
-
-- **BM25**: `rank_bm25.BM25Okapi` with PyThaiNLP `newmm` tokenization and Thai-digit normalization
-- **Dense**: `BAAI/bge-m3` via SentenceTransformers, cosine similarity
-- **Fusion**: Reciprocal Rank Fusion (`k=60`)
-- **Adaptive cutoff**: score-gap elbow selection — returns 1 paragraph for single-ref queries, full contiguous block for list queries
-- **Optional reranker**: `bge-reranker-v2-m3` cross-encoder with ±2 neighbor window; falls back to lexical scoring if unavailable
-- **Discourse rules**: header shift, block fill, hierarchical detail expansion, near-miss correction, safe scatter collapse
-
-## Generation (Tier 3) details
-
-- **Model**: `Qwen2.5-32B-Instruct-AWQ` via vLLM 0.7.3 (AWQ INT4)
-- **Settings**: `temperature=0.2`, `top_p=0.95`, `repetition_penalty=1.05`, `max_model_len=8192`
-- **Prompting**: query-focused, Thai formal register, category-specific length controls
-- **Sanitizer**: strips Chinese text tails, meta prefixes (`หมายเหตุ`, `จากบริบท`, `คำตอบคือ`, etc.)
-
-> The 32B→7B editor cascade (v16) was tested and **rejected** — it dropped validation score from 0.633 to ~0.533. The current code uses direct 32B generation only.
-
----
-
-## Validation results
+## Validation history
 
 | Run | Score | SS | ROUGE-L | IoU | Notes |
 |---|---:|---:|---:|---:|---|
-| v13 | 0.6265 | 0.8414 | 0.4433 | 0.4635 | strong retrieval baseline |
+| v13 | 0.6265 | 0.8414 | 0.4433 | 0.4635 | retrieval baseline |
 | v14 | 0.6227 | 0.8423 | 0.4312 | 0.4635 | prompt tweak hurt factual RL |
-| **v15** | **0.6327** | **0.8460** | **0.4552** | **0.4635** | champion; direct 32B + sanitizer |
-| v16 cascade | ~0.533 | ~0.707 | ~0.349 | 0.464 | rejected |
+| **v15** | **0.6327** | **0.8460** | **0.4552** | **0.4635** | champion |
+| v16 cascade | ~0.533 | ~0.707 | ~0.349 | 0.464 | rejected — 7B editor damaged answers |
+
+---
+
+## Project structure
+
+```
+├── src/
+│   ├── retrieval.py            BM25 + BGE-M3 + RRF + discourse refinement
+│   ├── inference.py            3-tier production pipeline
+│   ├── data_prep.py            dataset parsing, splits, fine-tune JSONL
+│   ├── validate_system.py      local validation (IoU, ROUGE-L, SS)
+│   ├── evaluate_retrieval.py   retrieval evaluation utilities
+│   ├── train_qlora.py          7B QLoRA trainer (Tier-1 classifier)
+│   ├── train_qlora_32b.py      32B distributed QLoRA trainer
+│   └── benchmark_entrypoint.py Docker benchmark entry point
+│
+├── scripts/
+│   ├── slurm/
+│   │   ├── run_validation.sh   LANTA validation job  (1 GPU · 2h)
+│   │   └── run_inference.sh    LANTA inference job   (1 GPU · 2h)
+│   ├── download/
+│   │   ├── download_qwen.sh    Download Qwen2.5-32B-AWQ (~18 GB)
+│   │   └── download_reranker.sh Download BGE reranker (~2.3 GB)
+│   ├── analysis/
+│   │   ├── analyze_errors.py   Per-query error breakdown
+│   │   └── audit_train.py      Audit predictions against train set
+│   └── mock_benchmark_lib/
+│       └── progress            Local mock of benchmark progress callback
+│
+├── Dockerfile                  Dev / smoke-test image
+├── Dockerfile.submit           Self-contained competition submission image
+├── docker-compose.yml          Local smoke-test runner
+├── requirements.txt            Python dependency pins
+└── ARCHITECTURE.md             Detailed architecture & decision log
+```
 
 ---
 
 ## Setup
 
-**Prerequisites**: Python 3.10+, CUDA GPU (A100/H100 recommended), Conda
+**Prerequisites:** Python 3.10+, Conda, CUDA GPU (A100/H100 recommended for 32B)
 
 ```bash
-# Create environment
 conda create -n parliament_env python=3.10
 conda activate parliament_env
-
-# Install dependencies
-pip install -r requirements-docker.txt
+pip install -r requirements.txt
 ```
 
-Models must be downloaded into `./models/` before running (LANTA compute nodes are offline):
+### Download models
 
-| Path | Model | Role |
-|---|---|---|
-| `models/qwen7b-parliament-merged` | Fine-tuned Qwen2.5-7B | Tier-1 classifier |
-| `models/qwen32b_awq` | Qwen2.5-32B-Instruct-AWQ | Tier-3 generator |
-| `models/bge-m3` | BAAI/bge-m3 | Retrieval + SS metric |
-| `models/bge-reranker-v2-m3` | BGE Reranker v2-m3 | Optional cross-encoder |
+Run on the **login node** (not via sbatch — compute nodes have no internet):
+
+```bash
+# Qwen2.5-32B-Instruct-AWQ  (~18 GB)
+bash scripts/download/download_qwen.sh
+
+# BGE reranker  (~2.3 GB, optional but improves retrieval)
+bash scripts/download/download_reranker.sh
+```
+
+Expected layout under `models/`:
+
+```
+models/
+├── qwen32b_awq/              Tier-3 generator  (AWQ INT4)
+├── qwen7b-parliament-merged/ Tier-1 classifier (fine-tuned)
+├── bge-m3/                   Retrieval + SS metric
+└── bge-reranker-v2-m3/       Optional cross-encoder reranker
+```
 
 ---
 
-## Usage
-
-### Validation (local split, 120 queries)
+## Running on LANTA (Slurm)
 
 ```bash
-# On LANTA Slurm
-sbatch run_validation.sh
+# Validate on 120-query local split
+sbatch scripts/slurm/run_validation.sh
 tail -f logs/val_<JOB_ID>.out
+
+# Full inference → submission.json
+sbatch scripts/slurm/run_inference.sh
+tail -f logs/inference_<JOB_ID>.log
 ```
 
-### Full inference (submission)
+---
 
-```bash
-sbatch run_inference.sh
-```
+## Fine-tuning
 
-### Fine-tuning
-
-**7B QLoRA** (Tier-1 classifier):
+**7B QLoRA** — trains the Tier-1 query classifier:
 ```bash
 sbatch run_train.sh
 ```
 
-**32B QLoRA** (distributed, 4 GPUs):
+**32B QLoRA** — injects Thai parliament compression style into the generator:
 ```bash
 sbatch run_train_32b.sh
 
@@ -126,55 +153,32 @@ sbatch run_train_32b.sh
 TRAIN_BASE_MODEL=./models/Qwen2.5-32B-Instruct sbatch run_train_32b.sh
 ```
 
-> Do NOT train on AWQ checkpoints (`models/qwen32b_awq`). QLoRA requires a non-quantized base.
-
-### Docker (smoke test)
-
-```bash
-docker compose up
-```
-
-Currently runs data prep and progress callback only — not full GPU inference.
+> Do **not** train on AWQ checkpoints. QLoRA requires a non-quantized base model.
 
 ---
 
-## Project structure
+## Docker
 
-```
-parliament_rag_project/
-├── src/
-│   ├── data_prep.py          # dataset parsing, eval split, fine-tune JSONL
-│   ├── retrieval.py          # BM25+BGE-M3, RRF, discourse-aware refinement
-│   ├── inference.py          # 3-tier pipeline (classifier + retrieval + generation)
-│   ├── validate_system.py    # local validation: IoU, ROUGE-L, SS
-│   ├── evaluate_retrieval.py # retrieval evaluation utilities
-│   ├── train_qlora.py        # 7B QLoRA trainer
-│   └── train_qlora_32b.py    # 30B/32B distributed QLoRA trainer
-├── scripts/
-│   └── mock_benchmark_lib/   # local mock of benchmark progress callback
-├── run_validation.sh         # LANTA: validation job (1 GPU, 2h)
-├── run_inference.sh          # LANTA: full inference job (1 GPU, 2h)
-├── run_train.sh              # LANTA: 7B QLoRA job (1 GPU, 2h)
-├── run_train_32b.sh          # LANTA: 32B QLoRA job (4 GPUs, 8h)
-├── deepspeed_config.json     # ZeRO Stage 2 for 32B training
-├── Dockerfile                # benchmark-compatible container
-├── docker-compose.yml        # local smoke test
-├── requirements-docker.txt   # Python dependency pins
-├── ARCHITECTURE.md           # detailed architecture reference
-└── data/
-    └── example_test_set.json # sample input format
+```bash
+# Smoke test (data prep + progress callback only, no GPU required)
+docker compose up
+
+# Build the full self-contained submission image (~43 GB, GPU required)
+docker build -f Dockerfile.submit -t parliament-submit .
 ```
 
 ---
 
 ## Tech stack
 
-| Component | Technology |
+| Layer | Technology |
 |---|---|
-| Retrieval | BM25 (`rank-bm25`), BGE-M3 (`sentence-transformers`) |
-| Reranker | BGE Reranker v2-m3 (`FlagEmbedding`) |
-| Thai NLP | PyThaiNLP (`newmm` tokenizer) |
-| Generation | vLLM 0.7.3, Qwen2.5-32B-Instruct-AWQ |
-| Fine-tuning | PEFT (QLoRA), TRL, DeepSpeed ZeRO-2 |
-| Metrics | ROUGE-L (`rouge-score`), BGE-M3 cosine SS, IoU |
-| Infra | LANTA Slurm cluster (A100/H100), Docker |
+| Retrieval | `rank-bm25`, `BAAI/bge-m3` (SentenceTransformers) |
+| Reranker | `BAAI/bge-reranker-v2-m3` (FlagEmbedding) |
+| Thai NLP | PyThaiNLP `newmm` tokenizer |
+| Generation | vLLM 0.7.3 · Qwen2.5-32B-Instruct-AWQ |
+| Fine-tuning | PEFT (QLoRA) · TRL · DeepSpeed ZeRO-2 |
+| Metrics | ROUGE-L · BGE-M3 cosine SS · Paragraph IoU |
+| Infra | LANTA Slurm (A100/H100) · Docker |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for full design decisions, retrieval rules, and known risks.
